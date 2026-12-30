@@ -5,6 +5,7 @@ import threading
 import time
 import uuid
 from contextlib import asynccontextmanager
+from functools import lru_cache
 from typing import Annotated, Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
@@ -230,14 +231,20 @@ def sql_run(body: Sql, request: Request, user: User):
 
 
 # Dashboards and analytics
+@lru_cache(maxsize=256)
+def _panel(kind: str, name: str, months: int, region: str | None) -> dict:
+    """The bank data does not change while the API runs, so each view is calculated once."""
+    return (modules.PAGES if kind == "page" else modules.MODULES)[name](months, region)
+
+
 @app.get("/api/dashboard/{page}", tags=["analytics"])
 def dashboard(page: Literal["overview", "customers", "loans", "transactions"], user: User, months: Months = 12, region: Region | None = None):
-    return modules.PAGES[page](months, region)
+    return _panel("page", page, months, region)
 
 
 @app.get("/api/analytics/{module}", tags=["analytics"])
 def analytics(module: Literal["segmentation", "churn", "transactions", "loans", "deposits", "cards", "branches", "profitability", "lifetime_value", "adoption"], user: User, months: Months = 12, region: Region | None = None):
-    return modules.MODULES[module](months, region)
+    return _panel("module", module, months, region)
 
 
 @app.get("/api/ds/forecast", tags=["data science"])

@@ -65,7 +65,7 @@ def test_public_downloads_that_fail_are_skipped(monkeypatch, tmp_path):
     assert public_datasets.load_public(tmp_path) == {}
 
 
-@pytest.mark.skipif(get_settings().dialect != "postgresql", reason="PostgreSQL only")
+@pytest.mark.skipif(get_settings().dialect != "postgres", reason="PostgreSQL only")
 def test_postgres_role_cannot_read_personal_data():
     from sqlalchemy import text
 

@@ -58,7 +58,7 @@ def build(columns: list[str], rows: list[list], cols: list[dict], it: Intent, fa
             return _spec("bar" if want == "bar" else "line", f"{met.label}: current period and {ref}", data, xa(time), ya(by[c], _axis({**by[c], "label": met.label})), two), notes
         if dims and len(recs) > 1:
             if it.direction:
-                return _spec("bar", f"Change in {met.label.lower()} by {dims[0]['label'].lower()}{when}", recs[:MAX_BARS], xa(dims[0]), ya(by["change"], f"Change ({'percentage points' if met.unit == '%' else met.unit})"), [{"key": "change", "label": "Change"}], horizontal=True), notes
+                return _spec("bar", f"Change in {met.label.lower()} by {dims[0]['label'].lower()}{when}", sorted(recs, key=lambda r: r["change"] or 0, reverse=it.direction == "growth")[:MAX_BARS], xa(dims[0]), ya(by["change"], f"Change ({'percentage points' if met.unit == '%' else met.unit})"), [{"key": "change", "label": "Change"}], horizontal=True), notes
             return _spec("bar", f"{met.label} by {dims[0]['label'].lower()}: current period and {ref}", recs[:MAX_BARS], xa(dims[0]), ya(by[c], _axis({**by[c], "label": met.label})), two, horizontal=len(recs) > 8), notes
         return None, notes
 

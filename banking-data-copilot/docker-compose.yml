@@ -1,0 +1,61 @@
+# PostgreSQL, a one-off loader with admin rights, and the API with a read-only login.
+name: banking-data-copilot
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: bank
+      POSTGRES_USER: bank_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U bank_admin -d bank"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+
+  loader:
+    build: .
+    image: banking-data-copilot
+    command: ["python", "-m", "app.data.seed", "--if-missing"]
+    environment:
+      DATABASE_URL: postgresql://bank_admin:${POSTGRES_PASSWORD}@db:5432/bank
+      READONLY_DB_USER: copilot_ro
+      READONLY_DB_PASSWORD: ${READONLY_DB_PASSWORD:?Set READONLY_DB_PASSWORD in .env}
+      DATA_CUSTOMERS: ${DATA_CUSTOMERS:-3000}
+      DATA_SEED: ${DATA_SEED:-42}
+      LOAD_PUBLIC_DATASETS: ${LOAD_PUBLIC_DATASETS:-true}
+    depends_on:
+      db: { condition: service_healthy }
+
+  api:
+    image: banking-data-copilot
+    ports: ["${PORT:-8000}:8000"]
+    environment:
+      # Only the read-only login is given to the API
+      READONLY_DATABASE_URL: postgresql://copilot_ro:${READONLY_DB_PASSWORD}@db:5432/bank
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in .env}
+      LLM_PROVIDER: ${LLM_PROVIDER:-}
+      LLM_MODEL: ${LLM_MODEL:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+      LLM_STRATEGY: ${LLM_STRATEGY:-hybrid}
+      LLM_SHARE_RESULTS: ${LLM_SHARE_RESULTS:-true}
+      LLM_CALLS_PER_MINUTE: ${LLM_CALLS_PER_MINUTE:-20}
+      LLM_DAILY_TOKEN_BUDGET: ${LLM_DAILY_TOKEN_BUDGET:-500000}
+      LLM_PRICE_INPUT_PER_MTOK: ${LLM_PRICE_INPUT_PER_MTOK:-}
+      LLM_PRICE_OUTPUT_PER_MTOK: ${LLM_PRICE_OUTPUT_PER_MTOK:-}
+      SQL_MAX_ROWS: ${SQL_MAX_ROWS:-1000}
+      SQL_TIMEOUT_SECONDS: ${SQL_TIMEOUT_SECONDS:-10}
+      RATE_LIMIT_PER_MINUTE: ${RATE_LIMIT_PER_MINUTE:-240}
+      CHAT_RATE_LIMIT_PER_MINUTE: ${CHAT_RATE_LIMIT_PER_MINUTE:-30}
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+    volumes: [app:/data]
+    restart: unless-stopped
+    depends_on:
+      loader: { condition: service_completed_successfully }
+
+volumes:
+  db:
+  app:

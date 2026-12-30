@@ -68,7 +68,7 @@ class Settings(BaseSettings):
 
     @property
     def dialect(self) -> str:
-        return "postgres" if self.db_url.startswith("postgres") else "sqlite"
+        return "postgres" if self.ro_url.startswith("postgres") else "sqlite"
 
 
 @lru_cache

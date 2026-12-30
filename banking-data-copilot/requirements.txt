@@ -1,0 +1,2 @@
+# Same pinned set as the backend, so "pip install -r requirements.txt" works from the project root
+-r backend/requirements.txt

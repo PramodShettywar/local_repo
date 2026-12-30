@@ -100,7 +100,7 @@ def lifetime_value(months=12, region=None) -> dict:
 def adoption(months=12, region=None) -> dict:
     d = frame(kind="adoption", by="segment", region=region)
     avg = (d.products_per_customer * d.active_customers).sum() / d.active_customers.sum()
-    return pack([kpi("Products per customer", round(float(avg), 2), "x")], [chart(kind="adoption", region=region, title="Share of active customers holding each product"), chart(kind="adoption", by="segment", region=region)])
+    return pack([kpi("Products per customer", round(float(avg), 2), "")], [chart(kind="adoption", region=region, title="Active customers holding each product"), chart(kind="adoption", by="segment", region=region)])
 
 
 MODULES = {"segmentation": segmentation, "churn": churn, "transactions": transactions, "loans": loans, "deposits": deposits, "cards": cards, "branches": branches,
@@ -117,7 +117,7 @@ def overview(months=12, region=None) -> dict:
 def customers_page(months=12, region=None) -> dict:
     s, c, p, v, a = segmentation(months, region), churn(months, region), profitability(12, region), lifetime_value(12, region), adoption(12, region)
     return pack([*s["kpis"], *c["kpis"], *a["kpis"], kpi("Average satisfaction", scalar("avg_satisfaction", region=region), "points", note="Score from 1 to 10")],
-                [s["charts"][0], s["charts"][1], c["charts"][0], c["charts"][1], p["charts"][0], v["charts"][0], a["charts"][0], s["charts"][2]], [s["tables"][0], v["tables"][0]], s["findings"] + c["findings"])
+                [s["charts"][0], s["charts"][1], c["charts"][0], c["charts"][1], p["charts"][0], v["charts"][0], s["charts"][2], a["charts"][0]], [s["tables"][0], v["tables"][0]], s["findings"] + c["findings"])
 
 
 def transactions_page(months=12, region=None) -> dict:

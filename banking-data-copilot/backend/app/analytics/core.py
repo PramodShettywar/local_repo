@@ -62,6 +62,8 @@ def kpi(label: str, value, unit: str, *, previous=None, good="up", note="") -> d
     if previous not in (None, 0) and value is not None:
         d = {"value": round(value - previous, 2), "unit": "pp"} if unit == "%" else {"value": round(100 * (value - previous) / abs(previous), 1), "unit": "%"}
         d["favourable"] = None if not good or d["value"] == 0 else (d["value"] > 0) == (good == "up")
+        if abs(d["value"]) < .05:  # too small to call better or worse
+            d["favourable"] = None
     return {"label": label, "value": value, "unit": unit, "delta": d, "note": note}
 
 

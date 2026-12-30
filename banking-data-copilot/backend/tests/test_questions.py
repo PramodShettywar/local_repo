@@ -2,36 +2,13 @@
 import pandas as pd
 import pytest
 
-from tests.question_bank import BANK, NOT_ANSWERED
-
-
-def norm(k):
-    return tuple(map(str, k)) if isinstance(k, (tuple, list)) else str(k)
+from tests.question_bank import BANK, NOT_ANSWERED, check
 
 
 @pytest.mark.parametrize("q", BANK, ids=lambda q: q.question)
 def test_answer(q, make_copilot, raw):
     p = make_copilot().say(q.question)
-    assert p["status"] == "ok", p["answer"]
-    assert p["validation"]["ok"] and p["sql_source"] == "rules"
-    assert q.tables <= set(p["tables"])
-    for part in q.contains:
-        assert part in p["sql"], part
-    assert (p["chart"] or {}).get("type") == q.chart if q.chart else True
-    assert p["rows"] and p["answer"] and p["analysis"]["findings"]
-    assert not p["intent"]["filters"] or "exclud" not in q.question or "<>" in p["sql"] or "NOT" in p["sql"]
-    if q.expect is None:
-        return
-    want, names = q.expect(raw), [c["name"] for c in p["columns"]]
-    i = names.index(q.column)
-    if not isinstance(want, pd.Series):
-        assert len(p["rows"]) == 1 and float(p["rows"][0][i]) == pytest.approx(float(want), abs=.01)
-        return
-    got = {norm(r[0] if q.key == 1 else r[: q.key]): float(r[i]) for r in p["rows"]}
-    want = {norm(k): float(v) for k, v in want.items() if pd.notna(v)}
-    assert got.keys() == want.keys()
-    for k, v in want.items():
-        assert got[k] == pytest.approx(v, abs=.0101, rel=1e-6), k
+    check(q, p, raw)
 
 
 @pytest.mark.parametrize("question,status", NOT_ANSWERED.items())
@@ -117,3 +94,28 @@ class TestFollowUps:
         cp.say("Card spend for affluent customers", cid, "alice")
         p = cp.say("break it down by region", cid, "bob")
         assert p["status"] == "clarify" and "Affluent" not in (p.get("sql") or "")
+
+
+class TestHeadlines:
+    """The first sentence must stay true when a list is cut short, a period is unfinished or a value changes sign."""
+
+    def first(self, make_copilot, q):
+        p = make_copilot().say(q)
+        return p["answer"], " ".join(f["text"] for f in p["analysis"]["findings"])
+
+    def test_a_cut_off_list_claims_no_lowest(self, make_copilot):
+        answer, _ = self.first(make_copilot, "Top 5 branches by deposits")
+        assert "highest" in answer and "lowest" not in answer and "last of the 5 shown" in answer
+
+    def test_unfinished_quarter_is_not_compared(self, make_copilot):
+        answer, all_ = self.first(make_copilot, "New customers per quarter in 2026")
+        assert "2026-Q3" in answer and "2026-Q4" not in answer
+        assert "2026-Q4 is incomplete" in all_
+
+    def test_full_quarters_are_compared(self, make_copilot):
+        answer, all_ = self.first(make_copilot, "New customers per quarter in 2025")
+        assert "2025-Q1" in answer and "2025-Q4" in answer and "incomplete" not in all_
+
+    def test_no_percentage_across_zero(self, make_copilot):
+        answer, _ = self.first(make_copilot, "Net deposit flow by month")
+        assert "%" not in answer

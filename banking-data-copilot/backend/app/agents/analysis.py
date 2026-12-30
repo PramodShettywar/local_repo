@@ -3,6 +3,8 @@
 Every finding is typed: "observed" (read straight from the data), "estimate" (statistical inference)
 or "hypothesis" (a possible explanation that the data does not prove).
 """
+from datetime import date, timedelta
+
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -86,11 +88,24 @@ def trend(y: np.ndarray) -> dict | None:
     return dict(slope=float(r.slope), p_value=float(r.pvalue), r_squared=float(r.rvalue ** 2), significant=bool(r.pvalue < 0.05))
 
 
-def analyse(columns: list[str], rows: list[list], cols: list[dict], it: Intent) -> dict:
-    return plain(_analyse(columns, rows, cols, it))
+def analyse(columns: list[str], rows: list[list], cols: list[dict], it: Intent, as_of: date | None = None) -> dict:
+    return plain(_analyse(columns, rows, cols, it, as_of))
 
 
-def _analyse(columns: list[str], rows: list[list], cols: list[dict], it: Intent) -> dict:
+def partial_periods(labels, it: Intent, as_of: date | None) -> list[str]:
+    """Quarters and years that the data or the date filter covers only in part, so their totals cannot be compared."""
+    ends = [e for e in (it.end, as_of + timedelta(days=1) if as_of else None) if e]
+    if it.grain not in ("quarter", "year") or not ends:
+        return []
+    out = []
+    for x in map(str, labels):
+        p = pd.Period(x.replace("-", ""), freq="Q" if it.grain == "quarter" else "Y")
+        if (it.start and p.start_time.date() < it.start) or p.end_time.date() >= min(ends):
+            out.append(x)
+    return out
+
+
+def _analyse(columns: list[str], rows: list[list], cols: list[dict], it: Intent, as_of: date | None) -> dict:
     df = pd.DataFrame(rows, columns=columns)
     out = {"summary": summarise(df, cols), "findings": [], "facts": {}}
     if df.empty:
@@ -133,12 +148,18 @@ def _analyse(columns: list[str], rows: list[list], cols: list[dict], it: Intent)
         if facts["skew"] != "none":
             F.append(est(f"The distribution leans {'towards high values, so the average overstates a typical case' if skew > 0 else 'towards low values, so the average understates a typical case'}."))
     elif time and len(df) > 1:
-        _series(df, time, dims, m, F, facts)
+        part = partial_periods(df[time["name"]].unique(), it, as_of) if m["name"] in METRICS and not METRICS[m["name"]].stock else []
+        full = df[~df[time["name"]].astype(str).isin(part)]
+        if part and full[time["name"]].nunique() < 2:
+            part, full = [], df
+        _series(full, time, dims, m, F, facts)
+        if part:
+            F.append(obs(f"{' and '.join(part)} {'is' if len(part) == 1 else 'are'} incomplete, so {'it is' if len(part) == 1 else 'they are'} shown but left out of the comparison."))
     elif len(df) == 1 and not dims:
         for c in meas:
-            F.append(obs(f"{c['label']} is {fmt(df[c['name']].iloc[0], c['unit'])}" + (f" for {it.time_label}." if it.time_label else ".")))
+            F.append(obs(f"{c['label']}: {fmt(df[c['name']].iloc[0], c['unit'])}" + (f" ({it.time_label})." if it.time_label else ".")))
     elif dims:
-        _ranking(df, dims, m, F, facts)
+        _ranking(df, dims, m, F, facts, it)
         if len(meas) > 1 and len(df) >= 8 and it.kind == "metric":
             a, b = df[k].astype(float), df[meas[1]["name"]].astype(float)
             if a.std() and b.std():
@@ -149,7 +170,7 @@ def _analyse(columns: list[str], rows: list[list], cols: list[dict], it: Intent)
     return out
 
 
-def _ranking(df, dims, m, F, facts):
+def _ranking(df, dims, m, F, facts, it):
     k, u, lab = m["name"], m["unit"], m["label"]
     name = df[[d["name"] for d in dims if d["name"] != "product_category"]].astype(str).agg(", ".join, axis=1)
     v = df[k].astype(float)
@@ -158,7 +179,11 @@ def _ranking(df, dims, m, F, facts):
     if len(df) == 1:
         F.append(obs(f"{name[hi]}: {lab.lower()} is {fmt(v[hi], u)}."))
         return
-    F.append(obs(f"{name[hi]} has the highest {lab.lower()} at {fmt(v[hi], u)}; {name[lo]} has the lowest at {fmt(v[lo], u)}."))
+    if it.limit and len(df) >= it.limit:  # a cut-off list says nothing about the groups that were left out
+        a, b, w = (lo, hi, "lowest") if it.order == "asc" else (hi, lo, "highest")
+        F.append(obs(f"{name[a]} has the {w} {lab.lower()} at {fmt(v[a], u)}. The last of the {len(df)} shown is {name[b]} at {fmt(v[b], u)}."))
+    else:
+        F.append(obs(f"{name[hi]} has the highest {lab.lower()} at {fmt(v[hi], u)}; {name[lo]} has the lowest at {fmt(v[lo], u)}."))
     if additive(k, u) or k in ("deposit_balance", "loan_outstanding", "contribution_margin"):
         if (v >= 0).all() and v.sum() > 0:
             facts["top_share"] = float(v[hi] / v.sum())
@@ -198,7 +223,7 @@ def _series(df, time, dims, m, F, facts):
         return
     first, last = s.iloc[0], s.iloc[-1]
     diff = last - first
-    pct = f" ({diff / first:+.1%})" if first and u != "%" else ""
+    pct = f" ({diff / first:+.1%})" if first > 0 and last >= 0 and u != "%" else ""
     facts.update(first=float(first), last=float(last), change=float(diff))
     F.append(obs(f"{lab} went from {fmt(first, u)} in {s.index[0]} to {fmt(last, u)} in {s.index[-1]}, a change of {fmt(diff, 'pp' if u == '%' else u)}{pct}."))
     F.append(obs(f"The peak was {fmt(s.max(), u)} in {s.idxmax()} and the low was {fmt(s.min(), u)} in {s.idxmin()}."))

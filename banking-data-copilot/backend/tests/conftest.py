@@ -13,7 +13,6 @@ for k in ("LLM_PROVIDER", "ANTHROPIC_API_KEY", "OPENAI_API_KEY"):
     os.environ.pop(k, None)
 get_settings.cache_clear()
 
-import pandas as pd
 import pytest
 
 from app.agents.service import Copilot
@@ -21,6 +20,7 @@ from app.data.seed import seed
 from app.db.appdb import AppDB
 from app.db.engine import make_admin_engine
 from app.llm.client import LLM
+from tests.question_bank import load_raw
 
 
 @pytest.fixture(scope="session", autouse=True)
@@ -35,20 +35,7 @@ def seeded():
 @pytest.fixture(scope="session")
 def raw(seeded):
     """Raw tables as pandas frames. Expected answers are computed from these, never through the app's SQL layer."""
-    f = {t: pd.read_sql(f"SELECT * FROM {t}", seeded.engine) for t in ("branches", "products", "customers", "accounts", "credit_cards", "loans", "deposits", "transactions")}
-    for t, cols in {"customers": ["join_date", "churn_date"], "loans": ["disbursement_date", "default_date"], "deposits": ["month_end"], "transactions": ["transaction_date"]}.items():
-        for c in cols:
-            f[t][c] = pd.to_datetime(f[t][c])
-    b = f["branches"].set_index("branch_id")
-    for t in ("customers", "loans", "deposits", "accounts"):
-        for c in ("region", "branch_name", "city", "branch_type"):
-            f[t][c] = f[t]["branch_id"].map(b[c])
-    c = f["customers"].set_index("customer_id")
-    for t in ("loans", "deposits", "transactions", "credit_cards", "accounts"):
-        f[t]["segment"] = f[t]["customer_id"].map(c["segment"])
-        f[t]["credit_score"] = f[t]["customer_id"].map(c["credit_score"])
-    f["transactions"]["region"] = f["transactions"]["customer_id"].map(c["region"])
-    return SimpleNamespace(**f)
+    return load_raw(seeded.engine)
 
 
 @pytest.fixture

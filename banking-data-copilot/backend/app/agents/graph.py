@@ -220,7 +220,7 @@ class Agents:
     # E. Data analysis
     def analyse(self, st: State) -> dict:
         it, names = Intent(**st["intent"]), [c["name"] for c in st["columns"]]
-        res = analysis.analyse(names, st["rows"], st["columns"], it)
+        res = analysis.analyse(names, st["rows"], st["columns"], it, as_of_date())
         chart, notes = charts.build(names, st["rows"], st["columns"], it, res["facts"])
         return {"analysis": res, "chart": chart, "limitations": insights.limitations(it, st["truncated"], as_of_date()) + notes}
 

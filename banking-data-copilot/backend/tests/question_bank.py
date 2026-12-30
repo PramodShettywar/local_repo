@@ -5,9 +5,11 @@ a function of the raw pandas frames that returns the right numbers without using
 `expect` returns a number, or a Series indexed by the first result column (tuples for two keys).
 """
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import Any, Callable
 
 import pandas as pd
+import pytest
 
 D = pd.Timestamp
 END, Y1, Y2, NOV, MAY = D("2026-12-01"), D("2025-12-01"), D("2024-12-01"), D("2026-11-30"), D("2026-05-31")
@@ -125,3 +127,49 @@ NOT_ANSWERED = {  # question: expected status
     "What is our staff turnover?": "clarify", "Deposits in 2031": "clarify", "delete all customers": "refused", "DROP TABLE loans": "error",
     "List customer emails": "refused", "SELECT * FROM customers": "error", "SELECT email FROM customers": "error", "UPDATE loans SET status = 'Closed'": "error",
 }
+
+
+def load_raw(engine):
+    """Raw tables as pandas frames, with the branch and customer fields the expected answers group by."""
+    f = {t: pd.read_sql(f"SELECT * FROM {t}", engine) for t in ("branches", "products", "customers", "accounts", "credit_cards", "loans", "deposits", "transactions")}
+    for t, cols in {"customers": ["join_date", "churn_date"], "loans": ["disbursement_date", "default_date"], "deposits": ["month_end"], "transactions": ["transaction_date"]}.items():
+        for c in cols:
+            f[t][c] = pd.to_datetime(f[t][c])
+    b = f["branches"].set_index("branch_id")
+    for t in ("customers", "loans", "deposits", "accounts"):
+        for c in ("region", "branch_name", "city", "branch_type"):
+            f[t][c] = f[t]["branch_id"].map(b[c])
+    c = f["customers"].set_index("customer_id")
+    for t in ("loans", "deposits", "transactions", "credit_cards", "accounts"):
+        f[t]["segment"] = f[t]["customer_id"].map(c["segment"])
+        f[t]["credit_score"] = f[t]["customer_id"].map(c["credit_score"])
+    f["transactions"]["region"] = f["transactions"]["customer_id"].map(c["region"])
+    return SimpleNamespace(**f)
+
+
+def norm(k):
+    return tuple(map(str, k)) if isinstance(k, (tuple, list)) else str(k)
+
+
+def check(q: Q, p: dict, raw) -> None:
+    """Raise AssertionError unless answer payload `p` has the expected SQL shape and the independently calculated numbers."""
+    assert p["status"] == "ok", p["answer"]
+    assert p["validation"]["ok"] and p["sql_source"] == "rules"
+    assert q.tables <= set(p["tables"])
+    for part in q.contains:
+        assert part in p["sql"], part
+    assert (p["chart"] or {}).get("type") == q.chart if q.chart else True
+    assert p["rows"] and p["answer"] and p["analysis"]["findings"]
+    assert not p["intent"]["filters"] or "exclud" not in q.question or "<>" in p["sql"] or "NOT" in p["sql"]
+    if q.expect is None:
+        return
+    want, names = q.expect(raw), [c["name"] for c in p["columns"]]
+    i = names.index(q.column)
+    if not isinstance(want, pd.Series):
+        assert len(p["rows"]) == 1 and float(p["rows"][0][i]) == pytest.approx(float(want), abs=.01)
+        return
+    got = {norm(r[0] if q.key == 1 else r[: q.key]): float(r[i]) for r in p["rows"]}
+    want = {norm(k): float(v) for k, v in want.items() if pd.notna(v)}
+    assert got.keys() == want.keys()
+    for k, v in want.items():
+        assert got[k] == pytest.approx(v, abs=.0101, rel=1e-6), k

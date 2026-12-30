@@ -9,7 +9,7 @@ EXTRA = {  # columns produced by the compiler that are not plain metrics
     "contribution_margin": ("Contribution margin", "USD"), "margin_per_customer": ("Margin per customer", "USD"), "lifetime_value": ("Lifetime value", "USD"),
     "deposit_margin": ("Deposit margin", "USD"), "loan_margin": ("Loan margin", "USD"), "card_income": ("Card income", "USD"), "credit_losses": ("Credit losses", "USD"),
     "service_cost": ("Service cost", "USD"), "active_customers": ("Active customers", "count"), "holders": ("Customers holding it", "count"), "adoption_rate": ("Adoption rate", "%"),
-    "products_per_customer": ("Products per customer", "x"), "amount": ("Amount", "USD"), "card_average": ("Card's average purchase", "USD"), "times_average": ("Times the average", "x"),
+    "products_per_customer": ("Products per customer", ""), "amount": ("Amount", "USD"), "card_average": ("Card's average purchase", "USD"), "times_average": ("Times the average", "x"),
     "frequency": ("Count", "count"), "sample_size": ("Sample size", "count"), "change_pct": ("Change, percent", "%"),
 }
 TIME_NAMES = {"period": "Period", "month_of_year": "Month", "quarter_of_year": "Quarter", "transaction_date": "Date", "month_end": "Month end"}
